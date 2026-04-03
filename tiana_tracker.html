@@ -46,10 +46,7 @@
     gap: 12px;
   }
 
-  .header .sub {
-    font-size: 13px;
-    color: var(--muted);
-  }
+  .header .sub { font-size: 13px; color: var(--muted); }
 
   .card {
     background: var(--card);
@@ -221,48 +218,7 @@
 </div>
 
 <script>
-const WEBHOOK = "https://script.google.com/macros/s/AKfycbxzKUJW5_o8laI9LjKizCwZIUcr7SwwUFFNhdHbXksSgPi8RXIxtcxZwTphAFbCTVA/exec";
-const CLAUDE_API = "https://api.anthropic.com/v1/messages";
-
-// ⚠️ Вставь сюда свой API-ключ Anthropic: https://console.anthropic.com/
-const API_KEY = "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";
-
-const today = new Date().toLocaleDateString('ru-RU');
-
-const SYSTEM_PROMPT = `Ты — помощник по учёту расходов Тианы. Сегодня: ${today}.
-
-КАТЕГОРИИ (строго из этого списка): Продукты, Хоз. мелочи, Кафе и рестораны, Одежда и обувь, Красота, Учёба, Такси, Массаж, БАДы, Моб. связь, Подписки, Музеи и театры, Аптека, Кошка, Танцы, Подарки, Мама, Коммунальные услуги, Нейросети, Другое.
-
-ТВОИ ЗАДАЧИ:
-1. Если в сообщении упоминается трата — распознай сумму, категорию, дату (если указана, иначе сегодня) и комментарий. Для каждой траты ответь в формате:
-   ADD|ДАТА|СУММА|КАТЕГОРИЯ|КОММЕНТАРИЙ
-   Дата — ДД.ММ.ГГГГ. После всех ADD-строк добавь короткое текстовое подтверждение.
-
-2. Несколько трат — каждая на отдельной строке ADD|...
-
-3. "Отмени последнюю" → ответь: DELETE_LAST + текст подтверждения.
-
-4. "Исправь [что-то]" → ответь: EDIT|описание + текст подтверждения.
-
-5. Аналитика ("за месяц", "сравни", "топ") → ANALYTICS_REQUEST|запрос
-
-6. Если категория неясна — задай вопрос, не угадывай. Начни с QUESTION|текст.
-
-7. Валюта — рубли. Если другая — уточни: QUESTION|В какой валюте?
-
-8. Если просят создать новый лист (например "создай лист Index", "создай лист Цели") — ответь:
-   CREATE_SHEET|название|строка1кол1,строка1кол2;строка2кол1,строка2кол2
-   Для листа Index добавь строки:
-   Название,Ссылка
-   Трекер расходов,https://reginasatori.github.io/tiana-tracker/tiana_tracker.html
-   GitHub,https://github.com/ReginaSatori/tiana-tracker
-   Если данных нет — CREATE_SHEET|название|
-   После команды добавь подтверждение.
-
-9. Если просят добавить данные в лист — ответь:
-   APPEND_SHEET|название|строка1кол1,строка1кол2
-
-Будь краткой и дружелюбной.`;
+const WEBHOOK = "https://script.google.com/macros/s/AKfycbyGacKP0HqM6PUxm99G3aWEoP7i-1zec7R45IdOxcNjW182AQO8wyBfBLqp789jwt43/exec";
 
 function addMsg(html, type) {
   const wrap = document.getElementById('messages');
@@ -274,100 +230,27 @@ function addMsg(html, type) {
   return el;
 }
 
-function fmt(lines) {
-  return lines.map(l => {
-    const p = l.split('|');
-    const cat = p[3], sum = parseInt(p[2]).toLocaleString('ru-RU'), date = p[1], comment = p[4];
-    return `Добавила: <strong>${cat}</strong> — <strong>${sum} ₽</strong>${comment ? ' (' + comment + ')' : ''}, ${date}`;
-  }).join('<br>');
-}
-
-async function callClaude(text) {
-  if (API_KEY === 'ВСТАВЬ_СВОЙ_КЛЮЧ_ЗДЕСЬ') {
-    throw new Error('API-ключ не задан. Открой файл в редакторе и вставь свой ключ Anthropic в переменную API_KEY.');
-  }
-  const resp = await fetch(CLAUDE_API, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-api-key': API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: 'claude-sonnet-4-20250514', max_tokens: 1000, system: SYSTEM_PROMPT, messages: [{ role: 'user', content: text }] })
-  });
-  const data = await resp.json();
-  if (data.error) throw new Error(data.error.message);
-  return data.content?.map(b => b.text || '').join('') || '';
-}
-
-async function callWebhook(action, payload) {
-  const resp = await fetch(WEBHOOK, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, ...payload })
-  });
-  return await resp.json();
-}
-
 async function process(text) {
   const btn = document.getElementById('btn');
   btn.disabled = true;
   addMsg(text, 'user');
   const loading = addMsg('...', 'bot loading');
   try {
-    const raw = await callClaude(text);
-    const lines = raw.split('\n');
-    const addLines = lines.filter(l => l.startsWith('ADD|'));
-    const isDel = lines.some(l => l.startsWith('DELETE_LAST'));
-    const isEdit = lines.find(l => l.startsWith('EDIT|'));
-    const isAnalytics = lines.find(l => l.startsWith('ANALYTICS_REQUEST|'));
-    const isQ = lines.find(l => l.startsWith('QUESTION|'));
-    const txt = lines.filter(l => !l.match(/^(ADD|DELETE_LAST|EDIT|ANALYTICS_REQUEST|QUESTION)\|/)).join('\n').trim();
-
+    const resp = await fetch(WEBHOOK, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'chat', message: text })
+    });
+    const data = await resp.json();
     loading.remove();
-
-    if (isQ) { addMsg(isQ.replace('QUESTION|',''), 'bot'); return; }
-
-    if (isAnalytics) {
-      const r = await callWebhook('analytics', { query: isAnalytics.replace('ANALYTICS_REQUEST|','') });
-      addMsg((r.message || 'Нет данных.').replace(/\n/g,'<br>'), 'bot');
-      return;
+    if (data.ok) {
+      addMsg((data.reply || '').replace(/\n/g, '<br>'), 'bot');
+    } else {
+      addMsg(data.message || 'Ошибка', 'error');
     }
-
-    if (addLines.length) {
-      for (const line of addLines) {
-        const p = line.split('|');
-        await callWebhook('add', { date: p[1], sum: p[2], category: p[3], comment: p[4] || '' });
-      }
-      addMsg(fmt(addLines) + (txt ? '<br>' + txt : ''), 'bot');
-      return;
-    }
-
-    if (isDel) { await callWebhook('deleteLast', {}); addMsg(txt || 'Последняя запись удалена.', 'bot'); return; }
-    if (isEdit) { await callWebhook('edit', { raw: isEdit }); addMsg(txt || 'Запись обновлена.', 'bot'); return; }
-
-    const isCreateSheet = lines.find(l => l.startsWith('CREATE_SHEET|'));
-    if (isCreateSheet) {
-      const parts = isCreateSheet.split('|');
-      const sheetName = parts[1];
-      const rowsRaw = parts[2] || '';
-      const rows = rowsRaw ? rowsRaw.split(';').map(r => r.split(',')) : [];
-      const r = await callWebhook('createSheet', { name: sheetName, rows });
-      addMsg((r.message || 'Лист создан.') + (txt ? '<br>' + txt : ''), 'bot');
-      return;
-    }
-
-    const isAppendSheet = lines.find(l => l.startsWith('APPEND_SHEET|'));
-    if (isAppendSheet) {
-      const parts = isAppendSheet.split('|');
-      const sheetName = parts[1];
-      const rowsRaw = parts[2] || '';
-      const rows = rowsRaw ? rowsRaw.split(';').map(r => r.split(',')) : [];
-      const r = await callWebhook('appendToSheet', { name: sheetName, rows });
-      addMsg((r.message || 'Данные добавлены.') + (txt ? '<br>' + txt : ''), 'bot');
-      return;
-    }
-
-    addMsg((txt || raw).replace(/\n/g,'<br>'), 'bot');
   } catch(e) {
     loading.remove();
-    addMsg(e.message, 'error');
+    addMsg('Ошибка соединения: ' + e.message, 'error');
   } finally {
     btn.disabled = false;
   }
